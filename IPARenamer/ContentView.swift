@@ -48,9 +48,13 @@ struct ContentView: View {
             }
             .tint(accent)
             .sheet(isPresented: $showPicker) {
-                DocumentPicker { urls in
-                    model.addFiles(urls)
-                }
+                DocumentPicker(
+                    onPick: { urls in
+                        showPicker = false
+                        model.addFiles(urls)
+                    },
+                    onCancel: { showPicker = false }
+                )
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView()
