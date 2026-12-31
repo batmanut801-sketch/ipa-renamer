@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "App version (CFBundleShortVersionString), for example 1.0.3"
+        description: "App version (CFBundleShortVersionString), for example 1.0.4"
         required: true
-        default: "1.0.3"
+        default: "1.0.4"
 
 permissions:
   contents: write
@@ -32,7 +32,7 @@ jobs:
           VERSION_INPUT: ${{ github.event.inputs.version }}
         run: |
           set -euo pipefail
-          VERSION="${VERSION_INPUT:-1.0.3}"
+          VERSION="${VERSION_INPUT:-1.0.4}"
           # Build number always moves forward: run number + attempt - 1, then skip any tag that exists.
           BUILD=$((GITHUB_RUN_NUMBER + GITHUB_RUN_ATTEMPT - 1))
           while git ls-remote --exit-code --tags origin "refs/tags/ipa-$BUILD" >/dev/null 2>&1; do
@@ -114,7 +114,7 @@ jobs:
           2. Open the file in LCSign or FlareStore and sign it with your own certificate.
           3. Install the signed app on your iPhone.
 
-          What it does: rename one or many IPA files from the real values inside each IPA (name, version, build, bundle ID). Find Duplicates scans your picked IPAs for copies with the same file content, or the same bundle ID and version. In each group it keeps the copy with the highest version and build, shows which copies stay and which can be deleted, and deletes only after you confirm. Works on iOS 17 and later. No jailbreak. No computer.
+          What it does: rename one or many IPA files from the real values inside each IPA (name, version, build, bundle ID). Find Duplicates scans your picked IPAs for copies with the same file content, or the same bundle ID and version. It keeps the copy with the highest version and build first, and you can tap any copy to keep it instead. Removed copies go to the Old Copies folder in the Files app by default (safer), or can be deleted for good when you turn that option off. It shows which copies stay and which copies are removed, and acts only after you confirm. Works on iOS 17 and later. No jailbreak. No computer.
 
           I'm here helping the community and would appreciate your help. Venmo me at https://venmo.com/u/Frank-Contreras-80
           EOF

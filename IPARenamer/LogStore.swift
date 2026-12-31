@@ -54,6 +54,7 @@ enum LogStore {
         let tag: String
         switch entry.kind {
         case .renamed: tag = "RENAMED"
+        case .moved: tag = "MOVED"
         case .deleted: tag = "DELETED"
         case .failed: tag = "FAILED"
         case .skipped: tag = "SKIPPED"

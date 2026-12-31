@@ -48,9 +48,9 @@ struct DuplicateGroup: Identifiable, Sendable {
         var detail: String {
             switch self {
             case .sameContent:
-                return "These files are exact copies of each other. The copy with the highest version and build is kept."
+                return "These files are exact copies of each other. By default, the copy with the highest version and build is kept. Tap another copy to keep it instead."
             case .sameAppVersion:
-                return "These files have the same bundle ID and version, but different file content. The copy with the highest build is kept."
+                return "These files have the same bundle ID and version, but different file content. By default, the copy with the highest build is kept. Tap another copy to keep it instead."
             }
         }
     }
@@ -62,6 +62,24 @@ struct DuplicateGroup: Identifiable, Sendable {
     var keepCopy: DuplicateCopy? { copies.first(where: { $0.keep }) }
     var deleteCopies: [DuplicateCopy] { copies.filter { !$0.keep } }
     var keepName: String { keepCopy?.name ?? "the kept copy" }
+
+    /// Returns the group with `copyID` marked KEEP and every other copy marked for removal.
+    /// Returns the same group when `copyID` is not in the group or is already kept.
+    func keeping(_ copyID: UUID) -> DuplicateGroup {
+        guard keepCopy?.id != copyID, copies.contains(where: { $0.id == copyID }) else { return self }
+        let updated = copies.map { copy -> DuplicateCopy in
+            DuplicateCopy(
+                id: copy.id,
+                url: copy.url,
+                name: copy.name,
+                size: copy.size,
+                version: copy.version,
+                build: copy.build,
+                keep: copy.id == copyID
+            )
+        }
+        return DuplicateGroup(id: id, reason: reason, copies: updated)
+    }
 }
 
 /// The full result of a duplicate scan.
@@ -74,11 +92,19 @@ struct DuplicatePlan: Sendable {
     var freedText: String { DuplicateFinder.formatBytes(freedBytes) }
 
     static let empty = DuplicatePlan(groups: [])
+
+    /// Returns the plan with `copyID` kept in the group `groupID`.
+    /// All other copies in that group become copies to remove.
+    func selectingKeep(copyID: UUID, inGroup groupID: String) -> DuplicatePlan {
+        DuplicatePlan(groups: groups.map { group in
+            group.id == groupID ? group.keeping(copyID) : group
+        })
+    }
 }
 
 enum DuplicateFinder {
-    /// Groups duplicates. In each group the copy with the highest version and build is kept;
-    /// on a tie the first file is kept.
+    /// Groups duplicates. In each group the copy with the highest version and build is kept first;
+    /// on a tie the first file is kept. `DuplicatePlan.selectingKeep(copyID:inGroup:)` changes the kept copy.
     ///
     /// Two files count as duplicates when they have the same file content (SHA-256 hash),
     /// or the same bundle ID and version. Files that match each other through a chain of

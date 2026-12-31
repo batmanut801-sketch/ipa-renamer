@@ -23,16 +23,24 @@ final class AppModel: ObservableObject {
     @Published var duplicatePlan: DuplicatePlan?
     @Published var isScanningDuplicates = false
     @Published var isDeletingDuplicates = false
+    /// When true, copies removed by Find Duplicates move to the app's "Old Copies" folder instead of being deleted.
+    @Published var moveDuplicatesToOldCopies: Bool = true {
+        didSet { UserDefaults.standard.set(moveDuplicatesToOldCopies, forKey: Keys.moveDuplicatesToOldCopies) }
+    }
 
     private var readAgain = false
 
     private enum Keys {
         static let presets = "iparenamer.presets.v1"
         static let selectedPreset = "iparenamer.selectedPreset.v1"
+        static let moveDuplicatesToOldCopies = "iparenamer.moveDuplicatesToOldCopies.v1"
     }
 
     init() {
         let defaults = UserDefaults.standard
+        if let saved = defaults.object(forKey: Keys.moveDuplicatesToOldCopies) as? Bool {
+            moveDuplicatesToOldCopies = saved
+        }
         if let data = defaults.data(forKey: Keys.presets),
            let saved = try? JSONDecoder().decode([Preset].self, from: data),
            !saved.isEmpty {
@@ -308,8 +316,8 @@ final class AppModel: ObservableObject {
     // MARK: - Duplicates
 
     /// Scans the picked files for duplicates: same file content (SHA-256), and same bundle ID + version.
-    /// In each group the copy with the highest version and build is kept.
-    /// This never deletes anything. It shows a preview so the user can confirm first.
+    /// In each group the copy with the highest version and build is kept first; the user can tap another copy to keep it.
+    /// This never deletes or moves anything by itself. It shows a preview so the user can confirm first.
     func findDuplicates() {
         guard !isScanningDuplicates, !isDeletingDuplicates, !isRenaming, !isReading else { return }
         let snapshot = files.map { file in
@@ -351,61 +359,119 @@ final class AppModel: ObservableObject {
                 statusMessage = "No duplicates found."
                 addLog(kind: .info, message: "Find Duplicates: checked \(snapshot.count) files, no duplicates found.")
             } else {
-                statusMessage = "Found \(plan.deleteCount) duplicate \(plan.deleteCount == 1 ? "copy" : "copies") in \(plan.groups.count) \(plan.groups.count == 1 ? "group" : "groups"). Review the list before deleting."
-                addLog(kind: .info, message: "Find Duplicates: found \(plan.deleteCount) duplicate \(plan.deleteCount == 1 ? "copy" : "copies") in \(plan.groups.count) \(plan.groups.count == 1 ? "group" : "groups"). Up to \(plan.freedText) can be freed after confirmation.")
+                statusMessage = "Found \(plan.deleteCount) duplicate \(plan.deleteCount == 1 ? "copy" : "copies") in \(plan.groups.count) \(plan.groups.count == 1 ? "group" : "groups"). Review the list before removing."
+                addLog(kind: .info, message: "Find Duplicates: found \(plan.deleteCount) duplicate \(plan.deleteCount == 1 ? "copy" : "copies") in \(plan.groups.count) \(plan.groups.count == 1 ? "group" : "groups"). Review the list before removing.")
                 showDuplicates = true
             }
         }
     }
 
-    /// Deletes only the copies marked for deletion in the current plan.
+    /// Makes the tapped copy the kept copy in its group. The other copies in that group become copies to remove.
+    func chooseKeepCopy(_ copyID: UUID, inGroup groupID: String) {
+        guard !isDeletingDuplicates, !isScanningDuplicates, let plan = duplicatePlan,
+              let group = plan.groups.first(where: { $0.id == groupID }),
+              group.keepCopy?.id != copyID,
+              group.copies.contains(where: { $0.id == copyID }) else { return }
+        duplicatePlan = plan.selectingKeep(copyID: copyID, inGroup: groupID)
+    }
+
+    /// Removes the copies marked for removal in the current plan.
+    /// When `moveDuplicatesToOldCopies` is on, the copies go to the app's "Old Copies" folder instead of being deleted.
     /// The UI calls this only after the user confirms in the alert.
-    func deleteDuplicates() {
+    func removeDuplicates() {
         guard !isDeletingDuplicates, !isScanningDuplicates, !isRenaming, let plan = duplicatePlan, plan.deleteCount > 0 else { return }
+        let moveToOldCopies = moveDuplicatesToOldCopies
         let targets = plan.groups.flatMap { group in
             group.deleteCopies.map { (group: group, copy: $0) }
         }
+        let copyCount = targets.count
+        let copyWord = copyCount == 1 ? "copy" : "copies"
 
         isDeletingDuplicates = true
-        statusMessage = "Deleting duplicate copies…"
+        statusMessage = moveToOldCopies ? "Moving duplicate copies to Old Copies…" : "Deleting duplicate copies…"
 
         Task {
+            var moved = 0
             var deleted = 0
             var failed = 0
             var freed: Int64 = 0
+            var oldCopiesDirectory: URL?
+            var folderError: String?
 
-            for target in targets {
-                let url = target.copy.url
-                let reason = await Task.detached(priority: .userInitiated) { () -> String? in
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    do {
-                        try FileManager.default.removeItem(at: url)
-                        return nil
-                    } catch {
-                        return error.localizedDescription
-                    }
-                }.value
-
-                if let reason = reason {
-                    failed += 1
-                    addLog(kind: .failed, message: "Could not delete duplicate \(target.copy.name): \(reason)")
-                } else {
-                    deleted += 1
-                    freed += target.copy.size
-                    files.removeAll { $0.id == target.copy.id }
-                    addLog(
-                        kind: .deleted,
-                        message: "Deleted duplicate \(target.copy.name) (\(target.group.reason.title); kept \(target.group.keepName))"
-                    )
+            if moveToOldCopies {
+                do {
+                    oldCopiesDirectory = try OldCopies.folder()
+                } catch {
+                    folderError = error.localizedDescription
                 }
             }
 
-            let freedText = DuplicateFinder.formatBytes(freed)
-            var summary = "Deleted \(deleted) duplicate \(deleted == 1 ? "copy" : "copies") and freed \(freedText)."
-            if failed > 0 { summary += " \(failed) \(failed == 1 ? "copy" : "copies") could not be deleted." }
+            if let folderError = folderError {
+                failed = copyCount
+                addLog(kind: .failed, message: "Could not make the Old Copies folder: \(folderError)")
+            } else {
+                for target in targets {
+                    let url = target.copy.url
+                    let folder = oldCopiesDirectory
+                    let outcome = await Task.detached(priority: .userInitiated) { () -> (destination: URL?, reason: String?) in
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        do {
+                            if moveToOldCopies, let folder = folder {
+                                let destination = try OldCopies.move(url, into: folder)
+                                return (destination, nil)
+                            }
+                            try FileManager.default.removeItem(at: url)
+                            return (nil, nil)
+                        } catch {
+                            return (nil, error.localizedDescription)
+                        }
+                    }.value
+
+                    if let reason = outcome.reason {
+                        failed += 1
+                        if moveToOldCopies {
+                            addLog(kind: .failed, message: "Could not move duplicate \(target.copy.name) to Old Copies: \(reason)")
+                        } else {
+                            addLog(kind: .failed, message: "Could not delete duplicate \(target.copy.name): \(reason)")
+                        }
+                        continue
+                    }
+
+                    files.removeAll { $0.id == target.copy.id }
+                    if moveToOldCopies {
+                        moved += 1
+                        let savedName = outcome.destination?.lastPathComponent ?? target.copy.name
+                        addLog(
+                            kind: .moved,
+                            message: "Moved duplicate \(target.copy.name) to Old Copies/\(savedName) (\(target.group.reason.title); kept \(target.group.keepName))"
+                        )
+                    } else {
+                        deleted += 1
+                        freed += target.copy.size
+                        addLog(
+                            kind: .deleted,
+                            message: "Deleted duplicate \(target.copy.name) (\(target.group.reason.title); kept \(target.group.keepName))"
+                        )
+                    }
+                }
+            }
+
+            var summary: String
+            if moveToOldCopies {
+                if let folderError = folderError {
+                    summary = "Could not move \(copyCount) duplicate \(copyWord): \(folderError)"
+                } else {
+                    summary = "Moved \(moved) duplicate \(moved == 1 ? "copy" : "copies") to Old Copies."
+                    if failed > 0 { summary += " \(failed) \(failed == 1 ? "copy" : "copies") could not be moved." }
+                }
+            } else {
+                summary = "Deleted \(deleted) duplicate \(deleted == 1 ? "copy" : "copies") and freed \(DuplicateFinder.formatBytes(freed))."
+                if failed > 0 { summary += " \(failed) \(failed == 1 ? "copy" : "copies") could not be deleted." }
+            }
             statusMessage = summary
-            addLog(kind: failed > 0 ? .failed : .info, message: "Delete Duplicates: \(summary)")
+            let actionLabel = moveToOldCopies ? "Move Duplicates" : "Delete Duplicates"
+            addLog(kind: failed > 0 ? .failed : .info, message: "\(actionLabel): \(summary)")
 
             duplicatePlan = nil
             isDeletingDuplicates = false
