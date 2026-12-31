@@ -5,12 +5,6 @@ struct DuplicateFinderView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showConfirm = false
 
-    private let background = Color(red: 0.06, green: 0.07, blue: 0.10)
-    private let card = Color(red: 0.12, green: 0.13, blue: 0.18)
-    private let keepColor = Color(red: 0.25, green: 0.80, blue: 0.45)
-    private let deleteColor = Color(red: 1.00, green: 0.36, blue: 0.34)
-    private let moveColor = Color(red: 0.30, green: 0.60, blue: 1.00)
-
     private var plan: DuplicatePlan { model.duplicatePlan ?? .empty }
 
     var body: some View {
@@ -29,15 +23,15 @@ struct DuplicateFinderView: View {
                             .padding(.top, 4)
                         Text(actionFootnote)
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(Theme.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 32)
+                .padding(.horizontal, Theme.pagePadding)
+                .padding(.top, 12)
+                .padding(.bottom, 40)
             }
-            .background(background.ignoresSafeArea())
+            .background(AppBackground())
             .navigationTitle("Find Duplicates")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -46,6 +40,7 @@ struct DuplicateFinderView: View {
                         .disabled(model.isDeletingDuplicates)
                 }
             }
+            .tint(Theme.accent)
             .alert(confirmTitle, isPresented: $showConfirm) {
                 Button(confirmButtonTitle, role: model.moveDuplicatesToOldCopies ? nil : ButtonRole.destructive) {
                     model.removeDuplicates()
@@ -63,39 +58,34 @@ struct DuplicateFinderView: View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark.seal.fill")
                 .font(.largeTitle)
-                .foregroundStyle(keepColor)
+                .foregroundStyle(Theme.keep)
             Text("No Duplicates Found")
                 .font(.headline)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.text)
             Text("Your files have different content and different bundle ID + version.")
                 .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.65))
+                .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
         }
-        .padding(24)
         .frame(maxWidth: .infinity)
-        .background(card)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .card(padding: 28)
     }
 
     private var summaryCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("\(plan.deleteCount) duplicate \(plan.deleteCount == 1 ? "copy" : "copies") in \(plan.groups.count) \(plan.groups.count == 1 ? "group" : "groups")")
                 .font(.headline)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.text)
             Text(summaryLine)
                 .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("The copy with the highest version and build is kept first. Tap any copy to keep it instead.")
                 .font(.caption)
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(card)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .card(padding: 16)
     }
 
     private var summaryLine: String {
@@ -113,28 +103,25 @@ struct DuplicateFinderView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: group.reason == .sameContent ? "doc.on.doc.fill" : "square.stack.3d.up.fill")
-                    .foregroundStyle(moveColor)
+                    .foregroundStyle(Theme.move)
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(group.reason.title)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.text)
                     Text(group.reason.detail)
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(Theme.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Divider()
-                .overlay(Color.white.opacity(0.12))
+                .overlay(Theme.divider)
             ForEach(group.copies) { copy in
                 copyRow(copy, group: group)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(card)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .card(padding: 14)
     }
 
     private func copyRow(_ copy: DuplicateCopy, group: DuplicateGroup) -> some View {
@@ -152,29 +139,33 @@ struct DuplicateFinderView: View {
                         .foregroundStyle(color)
                     Text(copy.name)
                         .font(.footnote)
-                        .foregroundStyle(.white.opacity(copy.keep ? 0.95 : 0.75))
+                        .foregroundStyle(Theme.text.opacity(copy.keep ? 0.95 : 0.75))
                         .lineLimit(2)
                         .truncationMode(.middle)
                     if let versionBuild = copy.versionBuildText {
                         Text(versionBuild)
                             .font(.caption2.monospaced())
-                            .foregroundStyle(.white.opacity(copy.keep ? 0.85 : 0.65))
+                            .foregroundStyle(Theme.text.opacity(copy.keep ? 0.85 : 0.65))
                     }
                     Text(DuplicateFinder.formatBytes(copy.size))
                         .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(Theme.textTertiary)
                     if !copy.keep {
                         Text("Tap to keep this copy instead")
                             .font(.caption2)
-                            .foregroundStyle(moveColor.opacity(0.9))
+                            .foregroundStyle(Theme.move.opacity(0.95))
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(8)
+            .padding(9)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(copy.keep ? keepColor.opacity(0.12) : Color.white.opacity(0.04))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .background(copy.keep ? Theme.keep.opacity(0.12) : Color.white.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(copy.keep ? Theme.keep.opacity(0.4) : Theme.stroke, lineWidth: 1)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -184,8 +175,8 @@ struct DuplicateFinderView: View {
     }
 
     private func rowColor(for copy: DuplicateCopy) -> Color {
-        if copy.keep { return keepColor }
-        return model.moveDuplicatesToOldCopies ? moveColor : deleteColor
+        if copy.keep { return Theme.keep }
+        return model.moveDuplicatesToOldCopies ? Theme.move : Theme.delete
     }
 
     private func rowIcon(for copy: DuplicateCopy) -> String {
@@ -204,25 +195,22 @@ struct DuplicateFinderView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Move to Old Copies folder")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.text)
                     Text("Safer option. Nothing is deleted.")
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(Theme.textTertiary)
                 }
             }
-            .tint(keepColor)
+            .tint(Theme.keep)
             .disabled(model.isDeletingDuplicates)
             Text(model.moveDuplicatesToOldCopies
                  ? "Removed copies go to Files → On My iPhone → IPARenamer → Old Copies. Nothing is deleted."
                  : "Removed copies are deleted for good. This cannot be undone.")
                 .font(.caption)
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(card)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .card(padding: 14)
     }
 
     private var actionButton: some View {
@@ -242,15 +230,15 @@ struct DuplicateFinderView: View {
             .foregroundStyle(.white)
             .padding(16)
             .frame(maxWidth: .infinity)
-            .background(actionColor.opacity(model.isDeletingDuplicates ? 0.45 : 0.85))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .background(actionColor.opacity(model.isDeletingDuplicates ? 0.5 : 0.92))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cardCorner, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(model.isDeletingDuplicates || plan.deleteCount == 0)
     }
 
     private var actionColor: Color {
-        model.moveDuplicatesToOldCopies ? moveColor : deleteColor
+        model.moveDuplicatesToOldCopies ? Theme.move : Theme.delete
     }
 
     private var progressTitle: String {
