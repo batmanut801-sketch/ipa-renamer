@@ -1,0 +1,89 @@
+name: AI code review
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Review changes with Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_MODEL: ${{ vars.HF_MODEL }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, urllib.request, urllib.error
+
+          def run(cmd):
+              return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout
+
+          diff = run("git show --stat -p HEAD")[:12000]
+          log = run("git log -1 --pretty=format:%s")
+          model = os.environ.get("HF_MODEL") or "openai/gpt-oss-20b"
+
+          prompt = (
+              "You are reviewing a commit in the IPARenamer iOS app (SwiftUI).\n"
+              "Commit message: " + log + "\n\n"
+              "Write a short, plain review for the repo owner: what changed, any bug or risk, and one or two concrete fixes. "
+              "Use short sentences. No fluff.\n\nDiff:\n" + diff
+          )
+          payload = json.dumps({
+              "model": model,
+              "messages": [
+                  {"role": "system", "content": "You are a careful code reviewer. Keep the review under 250 words."},
+                  {"role": "user", "content": prompt},
+              ],
+              "max_tokens": 700,
+              "temperature": 0.2,
+          }).encode()
+
+          req = urllib.request.Request(
+              "https://router.huggingface.co/v1/chat/completions",
+              data=payload,
+              headers={
+                  "Authorization": "Bearer " + os.environ["HF_TOKEN"],
+                  "Content-Type": "application/json",
+              },
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=120) as r:
+                  data = json.load(r)
+              review = data["choices"][0]["message"]["content"].strip()
+          except Exception as e:
+              body = ""
+              if hasattr(e, "read"):
+                  body = e.read().decode(errors="replace")[:600]
+              review = "AI review could not run: %s %s" % (e, body)
+
+          out = "## AI review\n\n" + review + "\n"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(out)
+          print(out)
+
+          comment = json.dumps({"body": out}).encode()
+          creq = urllib.request.Request(
+              "https://api.github.com/repos/%s/commits/%s/comments" % (os.environ["REPO"], os.environ["SHA"]),
+              data=comment,
+              headers={
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "Accept": "application/vnd.github+json",
+                  "Content-Type": "application/json",
+              },
+          )
+          try:
+              urllib.request.urlopen(creq, timeout=60)
+          except Exception as e:
+              print("Could not post commit comment:", e)
+          PY
