@@ -10,6 +10,7 @@ struct DuplicateFileInfo: Sendable {
     let hash: String?
     let bundleID: String?
     let version: String?
+    let build: String?
 }
 
 /// One copy inside a duplicate group.
@@ -18,7 +19,17 @@ struct DuplicateCopy: Identifiable, Sendable {
     let url: URL
     let name: String
     let size: Int64
+    let version: String?
+    let build: String?
     let keep: Bool
+
+    /// Short text for the row, for example "Version 1.0 · Build 12". Nil when both values are missing.
+    var versionBuildText: String? {
+        var parts: [String] = []
+        if let version = version { parts.append("Version \(version)") }
+        if let build = build { parts.append("Build \(build)") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 }
 
 /// A set of files that are duplicates of each other. One copy is kept; the other copies can be deleted.
@@ -37,9 +48,9 @@ struct DuplicateGroup: Identifiable, Sendable {
         var detail: String {
             switch self {
             case .sameContent:
-                return "These files are exact copies of each other."
+                return "These files are exact copies of each other. The copy with the highest version and build is kept."
             case .sameAppVersion:
-                return "These files have the same bundle ID and version, but different file content."
+                return "These files have the same bundle ID and version, but different file content. The copy with the highest build is kept."
             }
         }
     }
@@ -66,7 +77,8 @@ struct DuplicatePlan: Sendable {
 }
 
 enum DuplicateFinder {
-    /// Groups duplicates. The first file in each group is kept.
+    /// Groups duplicates. In each group the copy with the highest version and build is kept;
+    /// on a tie the first file is kept.
     ///
     /// Two files count as duplicates when they have the same file content (SHA-256 hash),
     /// or the same bundle ID and version. Files that match each other through a chain of
@@ -137,8 +149,37 @@ enum DuplicateFinder {
                 return true
             }
             let reason: DuplicateGroup.Reason = (allHashed && hashes.count == 1) ? .sameContent : .sameAppVersion
-            let copies = infos.enumerated().map { position, file in
-                DuplicateCopy(id: file.id, url: file.url, name: file.name, size: file.size, keep: position == 0)
+
+            // Keep the newest copy: highest version first, then highest build.
+            // On a tie (same version and build) the first file stays kept.
+            var keeperPosition = 0
+            for position in 1..<infos.count {
+                let current = infos[keeperPosition]
+                let candidate = infos[position]
+                if isNewer(
+                    version: candidate.version,
+                    build: candidate.build,
+                    thanVersion: current.version,
+                    build: current.build
+                ) {
+                    keeperPosition = position
+                }
+            }
+            var ordered = [infos[keeperPosition]]
+            for (position, file) in infos.enumerated() where position != keeperPosition {
+                ordered.append(file)
+            }
+
+            let copies = ordered.enumerated().map { position, file in
+                DuplicateCopy(
+                    id: file.id,
+                    url: file.url,
+                    name: file.name,
+                    size: file.size,
+                    version: file.version?.trimmedNonEmpty,
+                    build: file.build?.trimmedNonEmpty,
+                    keep: position == 0
+                )
             }
             let groupID: String
             if reason == .sameContent, let hash = hashes.first {
@@ -150,6 +191,124 @@ enum DuplicateFinder {
         }
 
         return DuplicatePlan(groups: groups)
+    }
+
+    /// True when the first version + build is newer than the second.
+    /// Version is compared first; build breaks a tie.
+    static func isNewer(
+        version: String?,
+        build: String?,
+        thanVersion otherVersion: String?,
+        build otherBuild: String?
+    ) -> Bool {
+        let versionOrder = compare(version, otherVersion)
+        if versionOrder != .orderedSame { return versionOrder == .orderedDescending }
+        return compare(build, otherBuild) == .orderedDescending
+    }
+
+    /// Compares version or build strings. Separators such as "." split the value into components.
+    /// Number parts compare as numbers, so "1.10" is newer than "1.9" and "1.2.0" equals "1.2".
+    /// A missing or empty value is older than any value given.
+    static func compare(_ lhs: String?, _ rhs: String?) -> ComparisonResult {
+        let left = lhs?.trimmedNonEmpty
+        let right = rhs?.trimmedNonEmpty
+        switch (left, right) {
+        case (nil, nil):
+            return .orderedSame
+        case (nil, _):
+            return .orderedAscending
+        case (_, nil):
+            return .orderedDescending
+        case let (left?, right?):
+            let leftParts = components(of: left)
+            let rightParts = components(of: right)
+            let count = max(leftParts.count, rightParts.count)
+            guard count > 0 else { return .orderedSame }
+            for index in 0..<count {
+                let a = index < leftParts.count ? leftParts[index] : [.number("0")]
+                let b = index < rightParts.count ? rightParts[index] : [.number("0")]
+                let order = compareTokens(a, b)
+                if order != .orderedSame { return order }
+            }
+            return .orderedSame
+        }
+    }
+
+    private enum VersionPart {
+        case number(String)
+        case text(String)
+    }
+
+    /// Splits a value into components at characters that are not letters or numbers,
+    /// then splits each component into number and text runs. For example "1.0b10" gives
+    /// [[number("1")], [number("0"), text("b"), number("10")]].
+    private static func components(of value: String) -> [[VersionPart]] {
+        var result: [[VersionPart]] = []
+        var current: [VersionPart] = []
+        var text = ""
+        var textIsNumber: Bool?
+
+        func flushComponent() {
+            if let isNumber = textIsNumber, !text.isEmpty {
+                current.append(isNumber ? .number(text) : .text(text))
+            }
+            text = ""
+            textIsNumber = nil
+            if !current.isEmpty {
+                result.append(current)
+                current = []
+            }
+        }
+
+        for character in value {
+            if character.isLetter || character.isNumber {
+                let isNumber = character.isNumber
+                if let expected = textIsNumber, expected != isNumber {
+                    current.append(expected ? .number(text) : .text(text))
+                    text = ""
+                }
+                text.append(character)
+                textIsNumber = isNumber
+            } else {
+                flushComponent()
+            }
+        }
+        flushComponent()
+        return result
+    }
+
+    private static func compareTokens(_ lhs: [VersionPart], _ rhs: [VersionPart]) -> ComparisonResult {
+        let count = max(lhs.count, rhs.count)
+        for index in 0..<count {
+            let a = index < lhs.count ? lhs[index] : .number("0")
+            let b = index < rhs.count ? rhs[index] : .number("0")
+            let order = comparePart(a, b)
+            if order != .orderedSame { return order }
+        }
+        return .orderedSame
+    }
+
+    private static func comparePart(_ a: VersionPart, _ b: VersionPart) -> ComparisonResult {
+        switch (a, b) {
+        case let (.number(left), .number(right)):
+            // Compare numbers without leading zeros: longer means bigger, then digit by digit.
+            let l = left.drop(while: { $0 == "0" })
+            let r = right.drop(while: { $0 == "0" })
+            if l.count != r.count { return l.count < r.count ? .orderedAscending : .orderedDescending }
+            if l == r { return .orderedSame }
+            return l < r ? .orderedAscending : .orderedDescending
+        default:
+            let l = partText(a).lowercased()
+            let r = partText(b).lowercased()
+            if l == r { return .orderedSame }
+            return l < r ? .orderedAscending : .orderedDescending
+        }
+    }
+
+    private static func partText(_ part: VersionPart) -> String {
+        switch part {
+        case .number(let value), .text(let value): return value
+        }
     }
 
     static func formatBytes(_ bytes: Int64) -> String {
