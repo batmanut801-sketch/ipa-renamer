@@ -27,6 +27,8 @@ The app is built unsigned in GitHub Actions. It works on iOS 17 and later (teste
 | Rename in place | Renames the real file in the same folder. If that is not allowed, it copies to the new name in the same folder, then removes the old file. |
 | Safe fallback | If the folder cannot be changed, it saves a renamed copy in the app folder under `Renamed/` and says so in the log. |
 | Collisions | If the new name already exists, `-1`, `-2`, and so on are added. |
+| Find Duplicates | Scans your picked IPAs for duplicates: same file content (SHA-256 hash), and same bundle ID + version. Shows a preview list with which copy is kept (green) and which copies are deleted (red), then asks for confirmation. Nothing is deleted until you confirm. Shows how much space is freed and writes the result to `Logs.txt`. |
+| App icon | A home screen icon: a dark charcoal-navy package box with a blank cream tag and an indigo/teal glow. |
 | Built-in presets | `Name-Version-Build`, `Name-Version`, `Name (Bundle Name)`, `BundleID-Version`, `Name_Version_Build`, `Name.Version.Build`, `BundleID-Version-Build`. |
 | Your own presets | Add, edit, rename, reorder and delete presets. Saved on the phone. |
 | Easy options | Choose the separator (`-`, `_`, `.`, space, none or your own), the field order, and an optional prefix and suffix. A live example is always shown. |
@@ -39,7 +41,8 @@ The app is built unsigned in GitHub Actions. It works on iOS 17 and later (teste
 2. Wait a moment. Each row shows the real values from inside the IPA and the new name.
 3. Tap a preset chip, or tap **Edit Presets** to change fields, order, separator, prefix or suffix. The example and every row update at once.
 4. Tap **Rename N Files**.
-5. Open the gear icon (Settings) to see the log and the Venmo link.
+5. To remove duplicate copies, tap **Find Duplicates**. Check the list of copies to keep and copies to delete, read the space that will be freed, then confirm in the alert. Only the copies marked DELETE are removed. The kept copy in each group stays.
+6. Open the gear icon (Settings) to see the log and the Venmo link.
 
 ## Naming presets
 
@@ -60,6 +63,15 @@ A preset is a list of fields in order, a separator, and an optional prefix and s
 
 You can edit built-in presets too. **Settings → Reset Built-in Presets** restores them and keeps your own presets.
 
+## Find Duplicates
+
+1. Pick two or more `.ipa` files.
+2. Tap **Find Duplicates**. The app reads each file and computes a SHA-256 hash.
+3. Files are grouped as duplicates when they have the same file content, or the same bundle ID and version.
+4. A preview list shows each group. The first copy is marked **KEEP** (green). The other copies are marked **DELETE** (red). The summary shows how many copies can be deleted and how much space will be freed.
+5. Tap **Delete N Duplicate Copies**. A confirmation alert asks again. Nothing is deleted if you tap Cancel.
+6. After you confirm, the marked copies are removed from the Files app. Each deleted copy and a summary line with the space freed are written to the log and `Logs.txt`.
+
 ## Where files go
 
 - **Normal case:** the `.ipa` is renamed in the same folder you picked it from. The row updates to the new name.
@@ -67,6 +79,7 @@ You can edit built-in presets too. **Settings → Reset Built-in Presets** resto
 - **In-place rename and copy both fail:** the app saves a renamed copy in its own folder and logs the reason. Open the Files app, go to **On My iPhone → IPARenamer → Renamed**.
 - **Same name already taken:** `-1`, `-2`, and so on are added before `.ipa`.
 - **Name is already correct:** the file is skipped and logged as skipped.
+- **Duplicate delete:** only the copies marked DELETE are removed. The kept copy stays in its folder.
 
 ## Log
 
@@ -75,27 +88,31 @@ The log is saved in two places:
 - **In the app:** Settings (gear icon) → View Log.
 - **As a file:** `Logs.txt` in the app folder: Files app → On My iPhone → IPARenamer → Logs.txt. File sharing is turned on, so you can open it or share it from the Files app.
 
-Each line has a date, a tag (`RENAMED`, `SKIPPED`, `FAILED`, `INFO`) and a message. Read errors include the reason, for example a missing `Info.plist` or a damaged zip.
+Each line has a date, a tag (`RENAMED`, `DELETED`, `SKIPPED`, `FAILED`, `INFO`) and a message. Delete Duplicates writes one line per deleted copy and one summary line with the space freed. Read errors include the reason, for example a missing `Info.plist` or a damaged zip.
 
 ## Builds and versions
 
 - The app is built in GitHub Actions on a macOS runner. Nothing is built on a PC.
 - Every push to `main` (or a manual **Run workflow**) builds an unsigned IPA and publishes a GitHub release.
 - Tag format: `ipa-<build>`, for example `ipa-1`, `ipa-2`.
-- Version: `1.0.1` for release `ipa-2`. Each new build moves the build number forward by one. The version is `1.0.1` unless you start a manual run with a new version, for example `1.0.2`.
+- Version: `1.0.2` is the current version. Each new build moves the build number forward by one. The version is `1.0.2` unless you start a manual run with a new version, for example `1.0.3`.
 - Release files: `IPARenamer-<version>-<build>.ipa`.
+- The app icon is added by the build workflow: it downloads the 1024x1024 icon image, converts it to PNG with `sips`, checks that it is 1024x1024, and puts it in `IPARenamer/Assets.xcassets/AppIcon.appiconset/`.
 
 ## Project layout
 
 | Path | Purpose |
 | --- | --- |
 | `IPARenamer/IPARenamerApp.swift` | App entry point |
-| `IPARenamer/ContentView.swift` | Main screen: picker button, presets, options, file rows, rename button |
+| `IPARenamer/ContentView.swift` | Main screen: picker button, presets, options, file rows, Find Duplicates button, rename button |
 | `IPARenamer/IPAReader.swift` | Read-only zip reader and `Info.plist` parser (no full unzip) |
 | `IPARenamer/Naming.swift` | Builds file names from presets and cleans unsafe characters |
 | `IPARenamer/Renamer.swift` | In-place rename, copy fallback, export fallback, collision handling |
 | `IPARenamer/LogStore.swift` | Writes `Logs.txt` in the app folder |
-| `IPARenamer/AppModel.swift` | App state: files, presets, logs, rename job |
+| `IPARenamer/AppModel.swift` | App state: files, presets, logs, rename job, duplicate scan and delete jobs |
+| `IPARenamer/Duplicates.swift` | Duplicate detection: SHA-256 file hash, bundle ID + version grouping, space formatting |
+| `IPARenamer/DuplicateFinderView.swift` | Duplicate preview list, space freed, confirmation alert before delete |
+| `IPARenamer/Assets.xcassets/AppIcon.appiconset/` | App icon (1024x1024 PNG, added by the build workflow) |
 | `IPARenamer/PresetListView.swift` | Preset list and editor |
 | `IPARenamer/SettingsView.swift` | About, Venmo link, log, reset presets |
 | `IPARenamer/DocumentPicker.swift` | Files picker (multiple selection, folder pick, no copy) |
