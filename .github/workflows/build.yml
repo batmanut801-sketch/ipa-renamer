@@ -1,0 +1,106 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "App version (CFBundleShortVersionString), for example 1.0.1"
+        required: true
+        default: "1.0.0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ipa-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pick next version and build number
+        id: ver
+        env:
+          VERSION_INPUT: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+          VERSION="${VERSION_INPUT:-1.0.0}"
+          # Build number always moves forward: run number + attempt - 1, then skip any tag that exists.
+          BUILD=$((GITHUB_RUN_NUMBER + GITHUB_RUN_ATTEMPT - 1))
+          while git ls-remote --exit-code --tags origin "refs/tags/ipa-$BUILD" >/dev/null 2>&1; do
+            BUILD=$((BUILD + 1))
+          done
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "Next release: IPARenamer $VERSION (build $BUILD), tag ipa-$BUILD"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build app (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project IPARenamer.xcodeproj \
+            -scheme IPARenamer \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            MARKETING_VERSION="${{ steps.ver.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.ver.outputs.build }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package unsigned IPA
+        id: package
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.ver.outputs.version }}"
+          BUILD="${{ steps.ver.outputs.build }}"
+          APP="build/Build/Products/Release-iphoneos/IPARenamer.app"
+          test -d "$APP"
+          echo "Built bundle version: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist") (build $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"))"
+          rm -rf package
+          mkdir -p package/Payload
+          cp -R "$APP" package/Payload/
+          IPA="IPARenamer-${VERSION}-${BUILD}.ipa"
+          (cd package && zip -qry "../$IPA" Payload)
+          ls -lh "$IPA"
+          echo "ipa=$IPA" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.ver.outputs.version }}"
+          BUILD="${{ steps.ver.outputs.build }}"
+          TAG="ipa-$BUILD"
+          IPA="${{ steps.package.outputs.ipa }}"
+          cat > release-notes.md <<EOF
+          IPARenamer ${VERSION} (build ${BUILD}) - unsigned IPA.
+
+          How to install:
+          1. Tap the .ipa file below to download it. No GitHub sign-in is needed for a public release.
+          2. Open the file in LCSign or FlareStore and sign it with your own certificate.
+          3. Install the signed app on your iPhone.
+
+          What it does: rename one or many IPA files from the real values inside each IPA (name, version, build, bundle ID). Works on iOS 17 and later. No jailbreak. No computer.
+
+          I'm here helping the community and would appreciate your help. Venmo me at https://venmo.com/u/Frank-Contreras-80
+          EOF
+          gh release create "$TAG" "$IPA" --title "IPARenamer ${VERSION} (build ${BUILD})" --notes-file release-notes.md --latest
