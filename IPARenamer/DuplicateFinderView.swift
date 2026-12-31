@@ -85,7 +85,7 @@ struct DuplicateFinderView: View {
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)
-            Text("The first copy in each group is kept.")
+            Text("In each group, the copy with the highest version and build is kept.")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.55))
         }
@@ -138,6 +138,11 @@ struct DuplicateFinderView: View {
                     .foregroundStyle(.white.opacity(copy.keep ? 0.95 : 0.75))
                     .lineLimit(2)
                     .truncationMode(.middle)
+                if let versionBuild = copy.versionBuildText {
+                    Text(versionBuild)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.white.opacity(copy.keep ? 0.85 : 0.65))
+                }
                 Text(DuplicateFinder.formatBytes(copy.size))
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.5))
