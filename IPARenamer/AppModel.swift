@@ -308,6 +308,7 @@ final class AppModel: ObservableObject {
     // MARK: - Duplicates
 
     /// Scans the picked files for duplicates: same file content (SHA-256), and same bundle ID + version.
+    /// In each group the copy with the highest version and build is kept.
     /// This never deletes anything. It shows a preview so the user can confirm first.
     func findDuplicates() {
         guard !isScanningDuplicates, !isDeletingDuplicates, !isRenaming, !isReading else { return }
@@ -335,7 +336,8 @@ final class AppModel: ObservableObject {
                         size: inspection.size,
                         hash: inspection.hash,
                         bundleID: item.metadata?.bundleID,
-                        version: item.metadata?.version
+                        version: item.metadata?.version,
+                        build: item.metadata?.build
                     )
                 }
             }.value
