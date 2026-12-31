@@ -51,7 +51,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Logs")
                 } footer: {
-                    Text("Renames and read errors are saved to Logs.txt in the app folder: On My iPhone › IPARenamer › Logs.txt")
+                    Text("Renames, deleted duplicates and read errors are saved to Logs.txt in the app folder: On My iPhone › IPARenamer › Logs.txt")
                 }
 
                 Section {
@@ -117,6 +117,7 @@ struct LogRow: View {
     private var iconName: String {
         switch entry.kind {
         case .renamed: return "checkmark.circle.fill"
+        case .deleted: return "trash.circle.fill"
         case .failed: return "xmark.octagon.fill"
         case .skipped: return "minus.circle.fill"
         case .info: return "info.circle.fill"
@@ -126,6 +127,7 @@ struct LogRow: View {
     private var iconColor: Color {
         switch entry.kind {
         case .renamed: return .green
+        case .deleted: return .red
         case .failed: return .red
         case .skipped: return .orange
         case .info: return .blue
