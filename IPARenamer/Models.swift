@@ -144,6 +144,7 @@ struct SelectedIPA: Identifiable {
 struct LogEntry: Identifiable, Codable {
     enum Kind: String, Codable {
         case renamed
+        case moved
         case deleted
         case failed
         case skipped
