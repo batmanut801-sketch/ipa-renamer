@@ -13,16 +13,16 @@ Pick one or many `.ipa` files from the Files app. See the real name, version, bu
 3. Open the file in LCSign or FlareStore on your iPhone and sign it with your own certificate.
 4. Install the signed app.
 
-The app is built unsigned in GitHub Actions. It works on iOS 17 and later.
+The app is built unsigned in GitHub Actions. It works on iOS 17 and later (tested for iOS 26 in mind).
 
 ## Features
 
 | Feature | What it does |
 | --- | --- |
-| Pick many IPAs | Uses the Files picker (document picker). Select one or many `.ipa` files at once. Works in place, without copying the files into the app. |
+| Pick many IPAs | Uses the Files picker (document picker). Select one or many `.ipa` files at once, from any folder (On My iPhone, iCloud Drive, app folders). You can also pick a folder to add every `.ipa` inside it, or use Share → IPARenamer. Works in place, without copying the files into the app. Non-`.ipa` picks are skipped with a clear message. iCloud files are downloaded first if needed. |
 | Read inside the IPA | Opens the zip, finds `Payload/<Something>.app/Info.plist`, and reads only that entry. Nothing is unzipped to disk. |
 | Real values on each row | Shows display name, bundle name, version (`CFBundleShortVersionString`), build (`CFBundleVersion`), bundle ID (`CFBundleIdentifier`) and the `.app` folder name as a fallback. |
-| Live preview | Shows old name -> new name for every file before anything is touched. |
+| Live preview | Shows old name → new name for every file before anything is touched. |
 | Batch rename | Applies the selected pattern to all selected IPAs in one tap. |
 | Rename in place | Renames the real file in the same folder. If that is not allowed, it copies to the new name in the same folder, then removes the old file. |
 | Safe fallback | If the folder cannot be changed, it saves a renamed copy in the app folder under `Renamed/` and says so in the log. |
@@ -35,7 +35,7 @@ The app is built unsigned in GitHub Actions. It works on iOS 17 and later.
 
 ## How to use
 
-1. Tap **Choose IPA Files** and pick one or many `.ipa` files from the Files app.
+1. Tap **Choose IPA Files** and pick one or many `.ipa` files from the Files app. You can also pick a folder that contains `.ipa` files, or send a file with Share → IPARenamer.
 2. Wait a moment. Each row shows the real values from inside the IPA and the new name.
 3. Tap a preset chip, or tap **Edit Presets** to change fields, order, separator, prefix or suffix. The example and every row update at once.
 4. Tap **Rename N Files**.
@@ -58,13 +58,13 @@ A preset is a list of fields in order, a separator, and an optional prefix and s
 - Example: `Name-Version-Build` with `Example App`, `1.2.3`, `45` gives `Example App-1.2.3-45.ipa`.
 - Prefix and suffix are added around the joined fields. Example: prefix `[` and suffix `]` gives `[Example App-1.2.3-45].ipa`.
 
-You can edit built-in presets too. **Settings -> Reset Built-in Presets** restores them and keeps your own presets.
+You can edit built-in presets too. **Settings → Reset Built-in Presets** restores them and keeps your own presets.
 
 ## Where files go
 
 - **Normal case:** the `.ipa` is renamed in the same folder you picked it from. The row updates to the new name.
 - **Folder is read-only for the app:** the app copies the file to the new name in the same folder, then removes the old file.
-- **In-place rename and copy both fail:** the app saves a renamed copy in its own folder and logs the reason. Open the Files app, go to **On My iPhone -> IPARenamer -> Renamed**.
+- **In-place rename and copy both fail:** the app saves a renamed copy in its own folder and logs the reason. Open the Files app, go to **On My iPhone → IPARenamer → Renamed**.
 - **Same name already taken:** `-1`, `-2`, and so on are added before `.ipa`.
 - **Name is already correct:** the file is skipped and logged as skipped.
 
@@ -72,8 +72,8 @@ You can edit built-in presets too. **Settings -> Reset Built-in Presets** restor
 
 The log is saved in two places:
 
-- **In the app:** Settings (gear icon) -> View Log.
-- **As a file:** `Logs.txt` in the app folder: Files app -> On My iPhone -> IPARenamer -> Logs.txt. File sharing is turned on, so you can open it or share it from the Files app.
+- **In the app:** Settings (gear icon) → View Log.
+- **As a file:** `Logs.txt` in the app folder: Files app → On My iPhone → IPARenamer → Logs.txt. File sharing is turned on, so you can open it or share it from the Files app.
 
 Each line has a date, a tag (`RENAMED`, `SKIPPED`, `FAILED`, `INFO`) and a message. Read errors include the reason, for example a missing `Info.plist` or a damaged zip.
 
@@ -82,7 +82,7 @@ Each line has a date, a tag (`RENAMED`, `SKIPPED`, `FAILED`, `INFO`) and a messa
 - The app is built in GitHub Actions on a macOS runner. Nothing is built on a PC.
 - Every push to `main` (or a manual **Run workflow**) builds an unsigned IPA and publishes a GitHub release.
 - Tag format: `ipa-<build>`, for example `ipa-1`, `ipa-2`.
-- Version: `1.0.0` build `1` for the first release. Each new build moves the build number forward by one. The version is `1.0.0` unless you start a manual run with a new version, for example `1.0.1`.
+- Version: `1.0.1` for release `ipa-2`. Each new build moves the build number forward by one. The version is `1.0.1` unless you start a manual run with a new version, for example `1.0.2`.
 - Release files: `IPARenamer-<version>-<build>.ipa`.
 
 ## Project layout
@@ -98,7 +98,7 @@ Each line has a date, a tag (`RENAMED`, `SKIPPED`, `FAILED`, `INFO`) and a messa
 | `IPARenamer/AppModel.swift` | App state: files, presets, logs, rename job |
 | `IPARenamer/PresetListView.swift` | Preset list and editor |
 | `IPARenamer/SettingsView.swift` | About, Venmo link, log, reset presets |
-| `IPARenamer/DocumentPicker.swift` | Files picker (multiple selection, no copy) |
+| `IPARenamer/DocumentPicker.swift` | Files picker (multiple selection, folder pick, no copy) |
 | `project.yml` | XcodeGen project definition |
 | `.github/workflows/build.yml` | Build and release workflow |
 
