@@ -15,6 +15,8 @@ struct PresetListView: View {
                         } label: {
                             PresetRow(preset: preset, isSelected: preset.id == model.selectedPresetID)
                         }
+                        .listRowBackground(Theme.surface)
+                        .listRowSeparatorTint(Theme.divider)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if !preset.isBuiltIn {
                                 Button(role: .destructive) {
@@ -30,6 +32,7 @@ struct PresetListView: View {
                     }
                 } header: {
                     Text("Tap a preset to edit it. Use Edit to reorder. Swipe a custom preset to delete it.")
+                        .foregroundStyle(Theme.textTertiary)
                 }
                 Section {
                     Button {
@@ -37,11 +40,17 @@ struct PresetListView: View {
                         newPresetID = preset.id
                     } label: {
                         Label("New Preset", systemImage: "plus.circle.fill")
+                            .foregroundStyle(Theme.accent)
                     }
+                    .listRowBackground(Theme.surface)
+                    .listRowSeparatorTint(Theme.divider)
                 } footer: {
                     Text("Built-in presets can be changed too. You can reset them in Settings.")
+                        .foregroundStyle(Theme.textTertiary)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(AppBackground())
             .navigationTitle("Presets")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -50,8 +59,10 @@ struct PresetListView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
+                        .fontWeight(.semibold)
                 }
             }
+            .tint(Theme.accent)
             .navigationDestination(item: $newPresetID) { id in
                 PresetEditorView(presetID: id)
             }
@@ -66,18 +77,19 @@ struct PresetRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(isSelected ? Color.blue : Color.secondary)
+                .foregroundStyle(isSelected ? Theme.accent : Theme.textFaint)
             VStack(alignment: .leading, spacing: 3) {
                 Text(preset.name)
                     .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.text)
                 Text(preset.summary)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(2)
                 if preset.isBuiltIn {
                     Text("Built-in")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.textTertiary)
                 }
             }
             Spacer()
@@ -101,7 +113,9 @@ struct PresetEditorView: View {
                 editor(for: preset)
             } else {
                 Text("Preset not found.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(AppBackground())
             }
         }
         .navigationTitle("Edit Preset")
@@ -116,6 +130,8 @@ struct PresetEditorView: View {
                     set: { newValue in model.updatePreset(presetID) { $0.name = newValue } }
                 ))
                 .autocorrectionDisabled()
+                .foregroundStyle(Theme.text)
+                .listRowBackground(Theme.surface)
             }
 
             Section {
@@ -123,17 +139,19 @@ struct PresetEditorView: View {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(field.label)
+                                .foregroundStyle(Theme.text)
                             Text(field.detail)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.textSecondary)
                         }
                         Spacer()
                         Text(sampleValue(for: field))
                             .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.textTertiary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
+                    .listRowBackground(Theme.surface)
                 }
                 .onDelete { offsets in
                     model.updatePreset(presetID) { $0.fields.remove(atOffsets: offsets) }
@@ -150,10 +168,13 @@ struct PresetEditorView: View {
                 } label: {
                     Label("Add Field", systemImage: "plus.circle")
                 }
+                .listRowBackground(Theme.surface)
             } header: {
                 Text("Fields (in order)")
+                    .foregroundStyle(Theme.textTertiary)
             } footer: {
                 Text("Use Edit to reorder or delete fields. Fields with no value are skipped.")
+                    .foregroundStyle(Theme.textTertiary)
             }
 
             Section("Separator") {
@@ -161,24 +182,30 @@ struct PresetEditorView: View {
                     get: { self.preset?.separator ?? "" },
                     set: { newValue in model.updatePreset(presetID) { $0.separator = String(newValue.prefix(4)) } }
                 ))
+                .listRowBackground(Theme.surface)
             }
 
             Section("Prefix and Suffix") {
-                LabeledField(title: "Prefix", placeholder: "None", text: Binding(
-                    get: { self.preset?.prefix ?? "" },
-                    set: { newValue in model.updatePreset(presetID) { $0.prefix = String(newValue.prefix(24)) } }
-                ))
-                LabeledField(title: "Suffix", placeholder: "None", text: Binding(
-                    get: { self.preset?.suffix ?? "" },
-                    set: { newValue in model.updatePreset(presetID) { $0.suffix = String(newValue.prefix(24)) } }
-                ))
+                VStack(alignment: .leading, spacing: 12) {
+                    LabeledField(title: "Prefix", placeholder: "None", text: Binding(
+                        get: { self.preset?.prefix ?? "" },
+                        set: { newValue in model.updatePreset(presetID) { $0.prefix = String(newValue.prefix(24)) } }
+                    ))
+                    LabeledField(title: "Suffix", placeholder: "None", text: Binding(
+                        get: { self.preset?.suffix ?? "" },
+                        set: { newValue in model.updatePreset(presetID) { $0.suffix = String(newValue.prefix(24)) } }
+                    ))
+                }
+                .padding(.vertical, 4)
+                .listRowBackground(Theme.surface)
             }
 
             Section("Example") {
                 Text(exampleString(for: preset))
                     .font(.callout.monospaced())
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Theme.keep)
                     .fixedSize(horizontal: false, vertical: true)
+                    .listRowBackground(Theme.surface)
             }
 
             Section {
@@ -191,6 +218,7 @@ struct PresetEditorView: View {
                         systemImage: "checkmark.circle"
                     )
                 }
+                .listRowBackground(Theme.surface)
                 if !preset.isBuiltIn {
                     Button(role: .destructive) {
                         model.deletePreset(preset)
@@ -198,15 +226,18 @@ struct PresetEditorView: View {
                     } label: {
                         Label("Delete Preset", systemImage: "trash")
                     }
+                    .listRowBackground(Theme.surface)
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(AppBackground())
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 EditButton()
             }
         }
-        .tint(.blue)
+        .tint(Theme.accent)
     }
 
     private var sampleMetadata: IPAMetadata {
