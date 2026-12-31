@@ -19,6 +19,10 @@ final class AppModel: ObservableObject {
     @Published var isReading = false
     @Published var isRenaming = false
     @Published var statusMessage: String?
+    @Published var showDuplicates = false
+    @Published var duplicatePlan: DuplicatePlan?
+    @Published var isScanningDuplicates = false
+    @Published var isDeletingDuplicates = false
 
     private var readAgain = false
 
@@ -134,13 +138,14 @@ final class AppModel: ObservableObject {
     }
 
     func removeFile(_ file: SelectedIPA) {
-        guard !isRenaming else { return }
+        guard !isRenaming, !isDeletingDuplicates else { return }
         files.removeAll { $0.id == file.id }
     }
 
     func clearFiles() {
-        guard !isRenaming, !isReading else { return }
+        guard !isRenaming, !isReading, !isScanningDuplicates, !isDeletingDuplicates else { return }
         files.removeAll()
+        duplicatePlan = nil
         statusMessage = nil
     }
 
@@ -225,7 +230,7 @@ final class AppModel: ObservableObject {
     // MARK: - Rename
 
     func renameAll() {
-        guard !isRenaming, !isReading else { return }
+        guard !isRenaming, !isReading, !isScanningDuplicates, !isDeletingDuplicates else { return }
         let preset = selectedPreset
         var plan: [RenamePlanItem] = []
         for file in files {
@@ -297,6 +302,112 @@ final class AppModel: ObservableObject {
             if failed > 0 { parts.append("failed \(failed)") }
             statusMessage = parts.isEmpty ? "Nothing to do." : "Finished: " + parts.joined(separator: ", ") + "."
             isRenaming = false
+        }
+    }
+
+    // MARK: - Duplicates
+
+    /// Scans the picked files for duplicates: same file content (SHA-256), and same bundle ID + version.
+    /// This never deletes anything. It shows a preview so the user can confirm first.
+    func findDuplicates() {
+        guard !isScanningDuplicates, !isDeletingDuplicates, !isRenaming, !isReading else { return }
+        let snapshot = files.map { file in
+            (id: file.id, url: resolvedURL(for: file), name: file.originalName, metadata: file.metadata)
+        }
+        guard snapshot.count >= 2 else {
+            statusMessage = "Add at least two IPA files to find duplicates."
+            return
+        }
+
+        isScanningDuplicates = true
+        statusMessage = "Checking \(snapshot.count) files for duplicates…"
+
+        Task {
+            let infos = await Task.detached(priority: .userInitiated) { () -> [DuplicateFileInfo] in
+                snapshot.map { item in
+                    let scoped = item.url.startAccessingSecurityScopedResource()
+                    defer { if scoped { item.url.stopAccessingSecurityScopedResource() } }
+                    let inspection = DuplicateScanner.inspect(url: item.url)
+                    return DuplicateFileInfo(
+                        id: item.id,
+                        url: item.url,
+                        name: item.name,
+                        size: inspection.size,
+                        hash: inspection.hash,
+                        bundleID: item.metadata?.bundleID,
+                        version: item.metadata?.version
+                    )
+                }
+            }.value
+
+            let plan = DuplicateFinder.plan(from: infos)
+            duplicatePlan = plan
+            isScanningDuplicates = false
+
+            if plan.deleteCount == 0 {
+                showDuplicates = false
+                statusMessage = "No duplicates found."
+                addLog(kind: .info, message: "Find Duplicates: checked \(snapshot.count) files, no duplicates found.")
+            } else {
+                statusMessage = "Found \(plan.deleteCount) duplicate \(plan.deleteCount == 1 ? "copy" : "copies") in \(plan.groups.count) \(plan.groups.count == 1 ? "group" : "groups"). Review the list before deleting."
+                addLog(kind: .info, message: "Find Duplicates: found \(plan.deleteCount) duplicate \(plan.deleteCount == 1 ? "copy" : "copies") in \(plan.groups.count) \(plan.groups.count == 1 ? "group" : "groups"). Up to \(plan.freedText) can be freed after confirmation.")
+                showDuplicates = true
+            }
+        }
+    }
+
+    /// Deletes only the copies marked for deletion in the current plan.
+    /// The UI calls this only after the user confirms in the alert.
+    func deleteDuplicates() {
+        guard !isDeletingDuplicates, !isScanningDuplicates, !isRenaming, let plan = duplicatePlan, plan.deleteCount > 0 else { return }
+        let targets = plan.groups.flatMap { group in
+            group.deleteCopies.map { (group: group, copy: $0) }
+        }
+
+        isDeletingDuplicates = true
+        statusMessage = "Deleting duplicate copies…"
+
+        Task {
+            var deleted = 0
+            var failed = 0
+            var freed: Int64 = 0
+
+            for target in targets {
+                let url = target.copy.url
+                let reason = await Task.detached(priority: .userInitiated) { () -> String? in
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    do {
+                        try FileManager.default.removeItem(at: url)
+                        return nil
+                    } catch {
+                        return error.localizedDescription
+                    }
+                }.value
+
+                if let reason = reason {
+                    failed += 1
+                    addLog(kind: .failed, message: "Could not delete duplicate \(target.copy.name): \(reason)")
+                } else {
+                    deleted += 1
+                    freed += target.copy.size
+                    files.removeAll { $0.id == target.copy.id }
+                    addLog(
+                        kind: .deleted,
+                        message: "Deleted duplicate \(target.copy.name) (\(target.group.reason.title); kept \(target.group.keepName))"
+                    )
+                }
+            }
+
+            let freedText = DuplicateFinder.formatBytes(freed)
+            var summary = "Deleted \(deleted) duplicate \(deleted == 1 ? "copy" : "copies") and freed \(freedText)."
+            if failed > 0 { summary += " \(failed) \(failed == 1 ? "copy" : "copies") could not be deleted." }
+            statusMessage = summary
+            addLog(kind: failed > 0 ? .failed : .info, message: "Delete Duplicates: \(summary)")
+
+            duplicatePlan = nil
+            isDeletingDuplicates = false
+            showDuplicates = false
         }
     }
 
