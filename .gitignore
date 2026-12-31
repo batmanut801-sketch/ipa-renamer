@@ -11,3 +11,6 @@ xcuserdata/
 
 # macOS
 .DS_Store
+
+# App icon PNG is fetched and converted by the build workflow
+IPARenamer/Assets.xcassets/AppIcon.appiconset/*.png
