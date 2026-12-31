@@ -8,7 +8,7 @@ on:
       version:
         description: "App version (CFBundleShortVersionString), for example 1.0.1"
         required: true
-        default: "1.0.0"
+        default: "1.0.1"
 
 permissions:
   contents: write
@@ -32,7 +32,7 @@ jobs:
           VERSION_INPUT: ${{ github.event.inputs.version }}
         run: |
           set -euo pipefail
-          VERSION="${VERSION_INPUT:-1.0.0}"
+          VERSION="${VERSION_INPUT:-1.0.1}"
           # Build number always moves forward: run number + attempt - 1, then skip any tag that exists.
           BUILD=$((GITHUB_RUN_NUMBER + GITHUB_RUN_ATTEMPT - 1))
           while git ls-remote --exit-code --tags origin "refs/tags/ipa-$BUILD" >/dev/null 2>&1; do

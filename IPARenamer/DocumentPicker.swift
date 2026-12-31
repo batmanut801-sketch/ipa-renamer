@@ -3,19 +3,26 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// Opens the Files app picker for .ipa files without copying them into the app.
-/// The returned URLs are security-scoped URLs to the original files.
+/// The returned URLs are security-scoped URLs to the original files or folders.
 struct DocumentPicker: UIViewControllerRepresentable {
     let onPick: ([URL]) -> Void
+    let onCancel: () -> Void
+
+    init(onPick: @escaping ([URL]) -> Void, onCancel: @escaping () -> Void = {}) {
+        self.onPick = onPick
+        self.onCancel = onCancel
+    }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onPick: onPick)
+        Coordinator(onPick: onPick, onCancel: onCancel)
     }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let ipaType = UTType(filenameExtension: "ipa") ?? UTType.data
-        // .data is included so that .ipa files can always be selected, even if
-        // iOS does not know the "ipa" type on this device.
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [ipaType, .data], asCopy: false)
+        // .item (public.item) matches every file, so .ipa files can be picked from
+        // any folder: On My iPhone, iCloud Drive, or an app folder. iOS has no
+        // built-in "ipa" type, so a narrow type filter can grey the files out.
+        // The app checks the .ipa extension after the pick.
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
         picker.allowsMultipleSelection = true
         picker.shouldShowFileExtensions = true
         picker.delegate = context.coordinator
@@ -26,13 +33,19 @@ struct DocumentPicker: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
         let onPick: ([URL]) -> Void
+        let onCancel: () -> Void
 
-        init(onPick: @escaping ([URL]) -> Void) {
+        init(onPick: @escaping ([URL]) -> Void, onCancel: @escaping () -> Void) {
             self.onPick = onPick
+            self.onCancel = onCancel
         }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
             onPick(urls)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onCancel()
         }
     }
 }
