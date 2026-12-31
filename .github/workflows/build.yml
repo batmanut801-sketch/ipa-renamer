@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "App version (CFBundleShortVersionString), for example 1.0.1"
+        description: "App version (CFBundleShortVersionString), for example 1.0.2"
         required: true
-        default: "1.0.1"
+        default: "1.0.2"
 
 permissions:
   contents: write
@@ -32,7 +32,7 @@ jobs:
           VERSION_INPUT: ${{ github.event.inputs.version }}
         run: |
           set -euo pipefail
-          VERSION="${VERSION_INPUT:-1.0.1}"
+          VERSION="${VERSION_INPUT:-1.0.2}"
           # Build number always moves forward: run number + attempt - 1, then skip any tag that exists.
           BUILD=$((GITHUB_RUN_NUMBER + GITHUB_RUN_ATTEMPT - 1))
           while git ls-remote --exit-code --tags origin "refs/tags/ipa-$BUILD" >/dev/null 2>&1; do
@@ -41,6 +41,21 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "build=$BUILD" >> "$GITHUB_OUTPUT"
           echo "Next release: IPARenamer $VERSION (build $BUILD), tag ipa-$BUILD"
+
+      - name: Add app icon
+        run: |
+          set -euo pipefail
+          ICON_DIR="IPARenamer/Assets.xcassets/AppIcon.appiconset"
+          mkdir -p "$ICON_DIR"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            -o /tmp/IPARenamer-Icon.jpg \
+            "https://www.codebuff.com/api/v1/generate-image/72933d69-9cb5-4410-9a6b-caf7653c14d7.jpg"
+          sips -s format png /tmp/IPARenamer-Icon.jpg --out "$ICON_DIR/AppIcon-1024.png"
+          WIDTH=$(sips -g pixelWidth "$ICON_DIR/AppIcon-1024.png" | awk '/pixelWidth/ {print $2}')
+          HEIGHT=$(sips -g pixelHeight "$ICON_DIR/AppIcon-1024.png" | awk '/pixelHeight/ {print $2}')
+          echo "App icon size: ${WIDTH}x${HEIGHT}"
+          test "$WIDTH" = "1024"
+          test "$HEIGHT" = "1024"
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -99,7 +114,7 @@ jobs:
           2. Open the file in LCSign or FlareStore and sign it with your own certificate.
           3. Install the signed app on your iPhone.
 
-          What it does: rename one or many IPA files from the real values inside each IPA (name, version, build, bundle ID). Works on iOS 17 and later. No jailbreak. No computer.
+          What it does: rename one or many IPA files from the real values inside each IPA (name, version, build, bundle ID). Find Duplicates scans your picked IPAs for copies with the same file content, or the same bundle ID and version, shows which copies stay and which can be deleted, and deletes only after you confirm. Works on iOS 17 and later. No jailbreak. No computer.
 
           I'm here helping the community and would appreciate your help. Venmo me at https://venmo.com/u/Frank-Contreras-80
           EOF
