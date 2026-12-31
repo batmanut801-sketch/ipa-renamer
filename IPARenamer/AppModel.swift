@@ -71,21 +71,66 @@ final class AppModel: ObservableObject {
 
     func addFiles(_ urls: [URL]) {
         var added = 0
+        var rejected = 0
+        var known = Set(files.map { $0.url.standardizedFileURL.path })
+
         for url in urls {
-            guard url.pathExtension.lowercased() == "ipa" else { continue }
-            let path = url.standardizedFileURL.path
-            if files.contains(where: { $0.url.standardizedFileURL.path == path }) { continue }
-            let bookmark = try? url.bookmarkData(
-                options: .minimalBookmark,
-                includingResourceValuesForKeys: nil,
-                relativeTo: nil
-            )
-            files.append(SelectedIPA(url: url, bookmark: bookmark))
-            added += 1
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+
+            let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            var candidates: [URL] = []
+            if isDirectory {
+                // The user picked a folder: take the .ipa files directly inside it.
+                let children = (try? FileManager.default.contentsOfDirectory(
+                    at: url,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles]
+                )) ?? []
+                for child in children {
+                    let childIsDirectory = (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                    if childIsDirectory { continue }
+                    if child.pathExtension.lowercased() == "ipa" {
+                        candidates.append(child)
+                    } else {
+                        rejected += 1
+                    }
+                }
+            } else if url.pathExtension.lowercased() == "ipa" {
+                candidates = [url]
+            } else {
+                rejected += 1
+            }
+
+            for candidate in candidates {
+                let path = candidate.standardizedFileURL.path
+                if known.contains(path) { continue }
+                let bookmark = try? candidate.bookmarkData(
+                    options: .minimalBookmark,
+                    includingResourceValuesForKeys: nil,
+                    relativeTo: nil
+                )
+                files.append(SelectedIPA(url: candidate, bookmark: bookmark))
+                known.insert(path)
+                added += 1
+            }
         }
-        guard added > 0 else { return }
-        statusMessage = nil
-        scheduleRead()
+
+        if added > 0 {
+            statusMessage = nil
+            if rejected > 0 {
+                let itemWord = rejected == 1 ? "item was" : "items were"
+                statusMessage = "Added \(added) .ipa file\(added == 1 ? "" : "s"). Skipped \(rejected) \(itemWord) not .ipa files."
+                addLog(kind: .skipped, message: "Skipped \(rejected) picked \(itemWord) not .ipa files.")
+            }
+            scheduleRead()
+            return
+        }
+
+        if rejected > 0 {
+            statusMessage = "No .ipa files were added. \(rejected) item\(rejected == 1 ? " was" : "s were") skipped because \(rejected == 1 ? "it is" : "they are") not .ipa files."
+            addLog(kind: .skipped, message: "Picker returned \(rejected) item\(rejected == 1 ? "" : "s") that are not .ipa files.")
+        }
     }
 
     func removeFile(_ file: SelectedIPA) {
@@ -123,8 +168,9 @@ final class AppModel: ObservableObject {
                 let result = await Task.detached(priority: .userInitiated) { () -> ReadOutcome in
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    AppModel.waitForDownload(url)
                     guard FileManager.default.fileExists(atPath: url.path) else {
-                        return ReadOutcome(metadata: nil, error: "File not found or no access")
+                        return ReadOutcome(metadata: nil, error: "File not found or no access. If the file is in iCloud Drive, open the Files app and download it first.")
                     }
                     do {
                         return ReadOutcome(metadata: try IPAReader.readMetadata(from: url), error: nil)
@@ -144,6 +190,21 @@ final class AppModel: ObservableObject {
                 }
             }
         } while readAgain
+    }
+
+    /// iCloud Drive files may need a download before they can be read.
+    private nonisolated static func waitForDownload(_ url: URL) {
+        guard FileManager.default.isUbiquitousItem(at: url) else { return }
+        let statusKey: Set<URLResourceKey> = [.ubiquitousItemDownloadingStatusKey]
+        let current = try? url.resourceValues(forKeys: statusKey).ubiquitousItemDownloadingStatus
+        if current == .current { return }
+        try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        let deadline = Date().addingTimeInterval(60)
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.25)
+            let status = try? url.resourceValues(forKeys: statusKey).ubiquitousItemDownloadingStatus
+            if status == .current { return }
+        }
     }
 
     private func resolvedURL(for file: SelectedIPA) -> URL {
