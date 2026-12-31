@@ -18,6 +18,7 @@ struct ContentView: View {
                     presetSection
                     optionsCard
                     filesSection
+                    duplicateSection
                     actionSection
                 }
                 .padding(.horizontal, 16)
@@ -64,6 +65,10 @@ struct ContentView: View {
                 PresetListView()
                     .environmentObject(model)
             }
+            .sheet(isPresented: $model.showDuplicates) {
+                DuplicateFinderView()
+                    .environmentObject(model)
+            }
         }
     }
 
@@ -96,7 +101,7 @@ struct ContentView: View {
             .clipShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
-        .disabled(model.isRenaming)
+        .disabled(model.isRenaming || model.isScanningDuplicates || model.isDeletingDuplicates)
     }
 
     // MARK: - Presets
@@ -214,7 +219,7 @@ struct ContentView: View {
                         model.clearFiles()
                     }
                     .font(.subheadline)
-                    .disabled(model.isRenaming || model.isReading)
+                    .disabled(model.isRenaming || model.isReading || model.isScanningDuplicates || model.isDeletingDuplicates)
                 }
             }
             if model.files.isEmpty {
@@ -232,6 +237,44 @@ struct ContentView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Duplicates
+
+    private var duplicateSection: some View {
+        Button {
+            model.findDuplicates()
+        } label: {
+            HStack(spacing: 12) {
+                if model.isScanningDuplicates {
+                    ProgressView()
+                        .tint(.white)
+                } else {
+                    Image(systemName: "doc.on.doc")
+                        .font(.title3)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.isScanningDuplicates ? "Checking for Duplicates…" : "Find Duplicates")
+                        .font(.headline)
+                    Text("Same file content, or same bundle ID and version")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+            }
+            .foregroundStyle(.white)
+            .padding(16)
+            .frame(maxWidth: .infinity)
+            .background(card)
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color.white.opacity(0.15), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .disabled(model.files.count < 2 || model.isScanningDuplicates || model.isDeletingDuplicates || model.isRenaming || model.isReading)
     }
 
     // MARK: - Action
@@ -276,7 +319,7 @@ struct ContentView: View {
     }
 
     private var canRename: Bool {
-        model.readyCount > 0 && !model.isRenaming && !model.isReading
+        model.readyCount > 0 && !model.isRenaming && !model.isReading && !model.isScanningDuplicates && !model.isDeletingDuplicates
     }
 
     private var renameButtonTitle: String {
